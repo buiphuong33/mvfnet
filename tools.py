@@ -1,4 +1,4 @@
-import face_alignment
+#import face_alignment
 import numpy as np
 import scipy.io as io
 import torchvision.transforms as transforms
@@ -66,40 +66,67 @@ def preds_to_shape(preds):
     return [face_shape, model_shape['tri'].astype(np.int64).transpose() - 1, kptA, kptB, kptC]
     
     
-def crop_image(image, res=224):
-    fa = face_alignment.FaceAlignment(face_alignment.LandmarksType._3D, flip_input=False)
-    pts = fa.get_landmarks(np.array(image))
-    if len(pts) < 1:
-        assert "No face detected!"
-    pts = np.array(pts[0]).astype(np.int32)
+# def crop_image(image, res=224):
+#     fa = face_alignment.FaceAlignment(face_alignment.LandmarksType._3D, flip_input=False)
+#     pts = fa.get_landmarks(np.array(image))
+#     if len(pts) < 1:
+#         assert "No face detected!"
+#     pts = np.array(pts[0]).astype(np.int32)
         
-    h = image.size[1]
-    w = image.size[0]
-        # x-width-pts[0,:], y-height-pts[1,:]
-    x_max = np.max(pts[:68, 0])
-    x_min = np.min(pts[:68, 0])
-    y_max = np.max(pts[:68, 1])
-    y_min = np.min(pts[:68, 1])
-    bbox = [y_min, x_min, y_max, x_max]
-    # c (cy, cx)
-    c = [bbox[2] - (bbox[2] - bbox[0]) / 2, bbox[3] - (bbox[3] - bbox[1]) / 2.0]
-    c[0] = c[0] - (bbox[2] - bbox[0]) * 0.12
-    s = (max(bbox[2] - bbox[0], bbox[3] - bbox[1]) * 1.5).astype(np.int32)
-    old_bb = np.array([c[0] - s / 2, c[1] - s / 2, c[0] + s / 2, c[1] + s / 2]).astype(np.int32)
-    crop_img = Image.new('RGB', (s, s))
-    #crop_img = torch.zeros(image.shape[0], s, s, dtype=torch.float32)
+#     h = image.size[1]
+#     w = image.size[0]
+#         # x-width-pts[0,:], y-height-pts[1,:]
+#     x_max = np.max(pts[:68, 0])
+    # x_min = np.min(pts[:68, 0])
+    # y_max = np.max(pts[:68, 1])
+    # y_min = np.min(pts[:68, 1])
+    # bbox = [y_min, x_min, y_max, x_max]
+    # # c (cy, cx)
+    # c = [bbox[2] - (bbox[2] - bbox[0]) / 2, bbox[3] - (bbox[3] - bbox[1]) / 2.0]
+    # c[0] = c[0] - (bbox[2] - bbox[0]) * 0.12
+    # s = (max(bbox[2] - bbox[0], bbox[3] - bbox[1]) * 1.5).astype(np.int32)
+    # old_bb = np.array([c[0] - s / 2, c[1] - s / 2, c[0] + s / 2, c[1] + s / 2]).astype(np.int32)
+    # crop_img = Image.new('RGB', (s, s))
+    # #crop_img = torch.zeros(image.shape[0], s, s, dtype=torch.float32)
 
-    shift_x = 0 - old_bb[1]
-    shift_y = 0 - old_bb[0]
-    old_bb = np.array([max(0, old_bb[0]), max(0, old_bb[1]),
-              min(h, old_bb[2]), min(w, old_bb[3])]).astype(np.int32)
-    hb = old_bb[2] - old_bb[0]
-    wb = old_bb[3] - old_bb[1]
-    new_bb = np.array([max(0, shift_y), max(0, shift_x), max(0, shift_y) + hb, max(0, shift_x) + wb]).astype(np.int32)
-    cache = image.crop((old_bb[1], old_bb[0], old_bb[3], old_bb[2]))
-    crop_img.paste(cache, (new_bb[1], new_bb[0], new_bb[3], new_bb[2]))
-    crop_img = crop_img.resize((res, res), Image.BICUBIC)
-    return crop_img
+    # shift_x = 0 - old_bb[1]
+    # shift_y = 0 - old_bb[0]
+    # old_bb = np.array([max(0, old_bb[0]), max(0, old_bb[1]),
+    #           min(h, old_bb[2]), min(w, old_bb[3])]).astype(np.int32)
+    # hb = old_bb[2] - old_bb[0]
+    # wb = old_bb[3] - old_bb[1]
+    # new_bb = np.array([max(0, shift_y), max(0, shift_x), max(0, shift_y) + hb, max(0, shift_x) + wb]).astype(np.int32)
+    # cache = image.crop((old_bb[1], old_bb[0], old_bb[3], old_bb[2]))
+    # crop_img.paste(cache, (new_bb[1], new_bb[0], new_bb[3], new_bb[2]))
+    # crop_img = crop_img.resize((res, res), Image.BICUBIC)
+    # return crop_img
+
+def crop_image(image, res=224):
+    """
+    Hàm crop đơn giản: chỉ resize ảnh về (res x res),
+    KHÔNG dùng face_alignment nữa cho đỡ lỗi.
+    """
+    # nếu image là numpy array -> convert về PIL
+    if not isinstance(image, Image.Image):
+        image = Image.fromarray(image)
+
+    # resize giữ tỉ lệ gần đúng rồi center crop
+    image = image.convert("RGB")
+    w, h = image.size
+
+    # scale sao cho cạnh ngắn >= res
+    scale = max(res / w, res / h)
+    new_w, new_h = int(w * scale), int(h * scale)
+    image = image.resize((new_w, new_h), Image.BILINEAR)
+
+    # center crop
+    left = (new_w - res) // 2
+    top = (new_h - res) // 2
+    right = left + res
+    bottom = top + res
+    image = image.crop((left, top, right, bottom))
+
+    return image
 
 def write_ply(filename, points=None, mesh=None, colors=None, as_text=True):
     points = pd.DataFrame(points, columns=["x", "y", "z"])
